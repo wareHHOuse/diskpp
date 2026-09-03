@@ -140,7 +140,7 @@ public:
                     if constexpr (Mesh::dimension == 3) bz = barycentre.z();
                     out.push_back({fc, sigma_n, sigma_t.norm(),
                                    P_n, P_t.norm(),
-                                   u_n, u_t(1), u_t.norm(),
+                                   u_n, u_t(0), u_t.norm(),
                                    barycentre.x(), barycentre.y(), bz});
                 }
                 face_offset += face_dofs;
