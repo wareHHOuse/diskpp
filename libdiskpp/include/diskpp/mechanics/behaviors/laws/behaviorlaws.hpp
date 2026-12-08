@@ -877,9 +877,11 @@ class Behavior {
                 msh, cl, grad_degree, m_data );
             break;
 #ifdef HAVE_MGIS
-        case 500:
-            throw std::runtime_error( "Not implemented for mfront" );
-            break;
+        case 500: {
+            const int grad_basis_size =
+                matrix_basis_size( grad_degree, MeshType::dimension, MeshType::dimension );
+            return vector_type::Zero( grad_basis_size );
+        } break;
 #endif
 
         default:

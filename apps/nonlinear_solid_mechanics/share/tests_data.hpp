@@ -380,8 +380,8 @@ addAdditionalParameters( const STUDY &study, disk::mechanics::NonLinearParameter
     case STUDY::DYNAMIC_STICK_SLIP_SEPARATION:
     case STUDY::AIMI_CREDICO_GIMPERLEIN_64: {
         std::map< std::string, T > dyna_para;
-        dyna_para["beta"] = 0.36; // 0.25;//
-        dyna_para["gamma"] = 0.7; // 0.5;//
+        dyna_para["beta"] = 0.25; //
+        dyna_para["gamma"] = 0.5; //
         dyna_para["theta"] = 1.0;
 
         rp.setUnsteadyParameters( dyna_para );
@@ -1327,7 +1327,7 @@ addNonLinearOptions( const Mesh< T, 2, Storage > &msh,
                         disk::mechanics::LawType::ELASTIC );
 
         // downward impact velocity
-        nl.initial_field( disk::mechanics::FieldName::VITE_CELLS,
+        nl.initial_field( disk::mechanics::FieldName::VITE,
                           []( const disk::point< T, 2 > &p ) -> result_type {
                               return result_type { 0.0, -0.5 };
                           } );
@@ -1413,7 +1413,7 @@ addNonLinearOptions( const Mesh< T, 3, Storage > &msh,
         nl.addBehavior( disk::mechanics::DeformationMeasure::LOGARITHMIC_DEF,
                         disk::mechanics::LawType::LINEAR_HARDENING );
 #endif
-        nl.initial_field( disk::mechanics::FieldName::VITE_CELLS,
+        nl.initial_field( disk::mechanics::FieldName::VITE,
                           []( const disk::point< T, 3 > &p ) -> auto {
                               return result_type { 0.0, 0.0, -227.0 };
                           } );

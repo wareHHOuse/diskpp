@@ -95,7 +95,6 @@ class NonLinearSolver {
     // ensight output
     output::ensight::EnsightExporter< mesh_type > m_output;
     std::int64_t m_gauss_point_part_id = -1;
-    bool m_ensight_initialized = false;
 
     std::shared_ptr< solvers::sparse_solver< scalar_type > > m_lin_solv;
 
@@ -305,10 +304,6 @@ class NonLinearSolver {
 
     void
     initialize_ensight_output() {
-        if ( m_ensight_initialized ) {
-            return;
-        }
-
         /*
          * Compute the total number of Gauss points.
          *
@@ -371,8 +366,32 @@ class NonLinearSolver {
             m_output.add_point_cloud( "Gauss points", std::move( gauss_points ) );
 
         m_output.write_mesh();
+    }
 
-        m_ensight_initialized = true;
+    void
+    check_bnd() const {
+        if ( m_rp.isUnsteady() ) {
+            if ( m_rp.getNonLinearSolver() == NonLinearSolverType::EXPLICIT ) {
+                // For acceleration scheme, only homogenuous dirichlet BC are possible
+
+                for ( auto itor = m_msh.boundary_faces_begin(); itor != m_msh.boundary_faces_end();
+                      itor++ ) {
+                    const auto bfc = *itor;
+                    const auto bf_id = m_msh.lookup( bfc );
+
+                    if ( m_bnd.is_dirichlet_face( bf_id ) ) {
+                        const auto face_degree = m_degree_infos.degree( m_msh, bfc );
+                        const auto proj_bcf = project_function(
+                            m_msh, bfc, face_degree, m_bnd.dirichlet_boundary_func( bf_id ) );
+
+                        if ( proj_bcf.norm() >= 1e-12 ) {
+                            throw std::runtime_error(
+                                "Only homogenuous dirichlet BC is supported" );
+                        }
+                    }
+                }
+            }
+        }
     }
 
   public:
@@ -472,12 +491,13 @@ class NonLinearSolver {
         if ( name == FieldName::DEPL ) {
             m_fields.createField( 0, FieldName::DEPL_CELLS, m_msh, m_degree_infos, func );
             m_fields.createField( 0, FieldName::DEPL_FACES, m_msh, m_degree_infos, func );
-        }
-        if ( name == FieldName::VITE ) {
+        } else if ( name == FieldName::VITE ) {
             m_fields.createField( 0, FieldName::VITE_CELLS, m_msh, m_degree_infos, func );
-        }
-        if ( name == FieldName::ACCE ) {
+        } else if ( name == FieldName::ACCE ) {
             m_fields.createField( 0, FieldName::ACCE_CELLS, m_msh, m_degree_infos, func );
+        } else {
+            throw std::runtime_error( "Field not supported as initial field: " +
+                                      getFieldName( name ) );
         }
         m_fields.createField( 0, name, m_msh, m_degree_infos, func );
     }
@@ -614,6 +634,9 @@ class NonLinearSolver {
 
     SolverInfo compute() {
 
+        m_bnd.setTime( -1.0 );
+        this->check_bnd();
+
         // save parameters
         m_rp.writeParameters( m_output.output_directory() / "parameters.dat" );
 
@@ -671,11 +694,17 @@ class NonLinearSolver {
         ttot.tic();
 
         // check CFL condition
-        scalar_type h_min = minimum_diameter( m_msh );
-        scalar_type vp = 1.0;
+        scalar_type dt_crit = 10e16;
         if ( m_rp.isUnsteady() && m_rp.getUnsteadyScheme() == DynamicType::LEAP_FROG ) {
+            const auto h_min = minimum_diameter( m_msh );
+            const auto ck = 1.0 / std::pow( m_rp.m_cell_degree + 1, 2 );
+
             const auto &mater = m_behavior.getMaterialData();
-            vp = std::sqrt( ( mater.getLambda() + 2.0 * mater.getMu() ) / mater.getRho() );
+            const auto vp =
+                std::sqrt( ( mater.getLambda() + 2.0 * mater.getMu() ) / mater.getRho() );
+            dt_crit = ( ck * h_min / vp ) * m_rp.getCFLFactor();
+
+            std::cout << "** Critical step: " << dt_crit << std::endl;
         }
 
         // list of time step
@@ -702,6 +731,10 @@ class NonLinearSolver {
             time_saving_all = true;
         }
 
+        if ( time_saving || time_saving_all ) {
+            initialize_ensight_output();
+        }
+
         NewtonSolverInfo newton_info;
 
         // update initial state;
@@ -714,7 +747,7 @@ class NonLinearSolver {
             m_fields.setCurrentTime( current_time );
 
             if ( m_rp.getUnsteadyScheme() == DynamicType::LEAP_FROG ) {
-                const auto dt_crit = ( h_min / vp ) * m_rp.getCFLFactor();
+
                 if ( current_step.increment_time() > dt_crit ) {
                     throw std::runtime_error(
                         "CFL is not respected. dt_crit=" + std::to_string( dt_crit ) +
@@ -783,7 +816,6 @@ class NonLinearSolver {
 
                 if ( time_saving_all ||
                      ( time_saving && ( m_rp.m_time_save.front() < current_time + 1E-5 ) ) ) {
-                    initialize_ensight_output();
                     std::cout << "** Save results" << std::endl;
                     const auto gmsh_directory = m_output.output_directory() / "gmsh";
 

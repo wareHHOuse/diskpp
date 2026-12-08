@@ -205,8 +205,10 @@ class GenericIteration {
         return 0.0;
     }
 
-    bool convergence( const param_type &rp, const size_t iter,
-                      const MultiTimeField< scalar_type > &fields ) {
+    virtual bool
+    convergence( const param_type &rp,
+                 const size_t iter,
+                 const MultiTimeField< scalar_type > &fields ) {
         // norm of the solution
         auto norm_sol = norm( fields.getCurrentField( FieldName::DEPL_FACES ) );
 

@@ -869,7 +869,7 @@ int main( int argc, char **argv ) {
     rp.m_time_step.front() = std::make_pair( 1.0, 1 );
     rp.m_sublevel = 2;
     rp.m_beta = 2 * material_data.getMu();
-    rp.m_gamma_0 = 2 * material_data.getMu();
+    rp.m_gamma_n_0 = 2 * material_data.getMu();
     rp.m_frot_type = disk::mechanics::FrictionType::TRESCA;
     rp.m_theta = 0;
     rp.m_iter_max = 20;
@@ -890,7 +890,7 @@ int main( int argc, char **argv ) {
             dim = 3;
             break;
 
-            // case 'g': rp.m_gamma_0 = atof(optarg); break;
+            // case 'g': rp.m_gamma_n_0 = atof(optarg); break;
 
         case 'k':
             degree = atoi( optarg );
@@ -929,7 +929,7 @@ int main( int argc, char **argv ) {
     timecounter tc;
 
     if ( rp.m_theta != -1.0 ) {
-        rp.m_gamma_0 *= ( rp.m_face_degree + 1.0 ) * ( rp.m_face_degree + dim );
+        rp.m_gamma_n_0 *= ( rp.m_face_degree + 1.0 ) * ( rp.m_face_degree + dim );
     }
 
     std::cout << " Test convergence rates for: " << std::endl;

@@ -348,7 +348,7 @@ class CSVPlotter(QMainWindow):
 
     def enabled_file_paths(self):
         return [
-            self.file_list.item(index).data(Qt.UserRole)
+            self.file_list.item(index).data(USER_ROLE)
             for index in range(self.file_list.count())
             if self.file_list.item(index).checkState() == CHECKED
         ]
@@ -400,7 +400,6 @@ class CSVPlotter(QMainWindow):
         self._update_summary()
         self.update_plot()
 
-
     def remove_selected_files(self):
         selected_items = self.file_list.selectedItems()
         if not selected_items:
@@ -438,7 +437,8 @@ class CSVPlotter(QMainWindow):
         if not self.dataframes:
             return []
         column_sets = [
-            set(self._numeric_columns(dataframe)) for dataframe in self.dataframes.values()
+            set(self._numeric_columns(dataframe))
+            for dataframe in self.dataframes.values()
         ]
         return sorted(set.intersection(*column_sets))
 
@@ -459,7 +459,18 @@ class CSVPlotter(QMainWindow):
         self.x_combo.blockSignals(False)
 
         x_column = self.x_combo.currentText()
-        default_variables = {"ux", "uy", "vx", "vy", "ax", "ay", "sxx", "syy", "szz", "sxy"}
+        default_variables = {
+            "ux",
+            "uy",
+            "vx",
+            "vy",
+            "ax",
+            "ay",
+            "sxx",
+            "syy",
+            "szz",
+            "sxy",
+        }
 
         self.variable_list.blockSignals(True)
         self.variable_list.clear()
@@ -468,10 +479,16 @@ class CSVPlotter(QMainWindow):
                 continue
             item = QListWidgetItem(column)
             item.setFlags(item.flags() | ITEM_IS_USER_CHECKABLE)
-            checked = column in selected_variables if selected_variables else column in default_variables
+            checked = (
+                column in selected_variables
+                if selected_variables
+                else column in default_variables
+            )
             item.setCheckState(CHECKED if checked else UNCHECKED)
             if column not in common_columns:
-                existing_count = sum(column in df.columns for df in self.dataframes.values())
+                existing_count = sum(
+                    column in df.columns for df in self.dataframes.values()
+                )
                 item.setToolTip(
                     f"Column available in {existing_count}/{len(self.dataframes)} file(s)"
                 )
@@ -521,11 +538,9 @@ class CSVPlotter(QMainWindow):
             self.legend_label_edit.setEnabled(False)
             return
 
-        path = current.data(Qt.UserRole)
+        path = current.data(USER_ROLE)
         self.legend_label_edit.blockSignals(True)
-        self.legend_label_edit.setText(
-            self.legend_labels.get(path, Path(path).name)
-        )
+        self.legend_label_edit.setText(self.legend_labels.get(path, Path(path).name))
         self.legend_label_edit.blockSignals(False)
         self.legend_label_edit.setEnabled(True)
 
@@ -547,10 +562,7 @@ class CSVPlotter(QMainWindow):
 
     def _plot_labels(self, paths):
         """Return persistent user-defined labels for the requested paths."""
-        return {
-            path: self.legend_labels.get(path, Path(path).name)
-            for path in paths
-        }
+        return {path: self.legend_labels.get(path, Path(path).name) for path in paths}
 
     def update_plot(self):
         if not self.dataframes:
@@ -608,7 +620,10 @@ class CSVPlotter(QMainWindow):
             variable_curve_count = 0
             for path in enabled_paths:
                 dataframe = self.dataframes[path]
-                if x_column not in dataframe.columns or variable not in dataframe.columns:
+                if (
+                    x_column not in dataframe.columns
+                    or variable not in dataframe.columns
+                ):
                     continue
                 x_values = dataframe[x_column].to_numpy(dtype=float)
                 y_values = dataframe[variable].to_numpy(dtype=float)
@@ -668,7 +683,9 @@ class CSVPlotter(QMainWindow):
 
     def export_figure(self):
         if not self.dataframes:
-            QMessageBox.information(self, "No data", "Load at least one CSV file first.")
+            QMessageBox.information(
+                self, "No data", "Load at least one CSV file first."
+            )
             return
         filename, selected_filter = QFileDialog.getSaveFileName(
             self,

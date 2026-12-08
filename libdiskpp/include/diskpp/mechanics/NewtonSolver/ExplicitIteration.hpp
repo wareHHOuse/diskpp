@@ -65,10 +65,6 @@ class ExplicitIteration : public GenericIteration< MeshType > {
 
     std::vector< vector_type > _vite_pred;
 
-    // Boundary condition to assemble a problem with acceleration variable and not
-    // displacement - only CLAMPED dirichlet are used.
-    bnd_type _bnd_acce;
-
   public:
     ExplicitIteration( const mesh_type &msh,
                        const bnd_type &bnd,
@@ -76,29 +72,11 @@ class ExplicitIteration : public GenericIteration< MeshType > {
                        const MeshDegreeInfo< mesh_type > &degree_infos,
                        const std::shared_ptr< solvers::sparse_solver< scalar_type > > lin_solv,
                        const TimeStep< scalar_type > &current_step )
-        : GenericIteration< MeshType >( msh, bnd, rp, degree_infos, lin_solv, current_step ),
-          _bnd_acce( msh ) {
+        : GenericIteration< MeshType >( msh, bnd, rp, degree_infos, lin_solv, current_step ) {
         if ( rp.getUnsteadyScheme() != DynamicType::LEAP_FROG ) {
             throw std::invalid_argument( "Time scheme not supported by Explicit solver." );
         }
-
-        std::set< std::size_t > bc_id;
-
-        for ( auto itor = msh.boundary_faces_begin(); itor != msh.boundary_faces_end(); itor++ ) {
-            const auto bfc = *itor;
-            const auto f_id = msh.lookup( bfc );
-
-            if ( bnd.dirichlet_boundary_type( f_id ) == DirichletType::CLAMPED ) {
-                const auto b_id = bnd.dirichlet_boundary_id( f_id );
-                if ( !bc_id.contains( b_id ) ) {
-                    _bnd_acce.addDirichletBC(
-                        DirichletType::CLAMPED, b_id, bnd.dirichlet_boundary_func( f_id ) );
-                    bc_id.insert( b_id );
-                }
-            }
-        }
-
-        this->m_assembler = assembler_type( msh, degree_infos, _bnd_acce );
+        this->m_assembler = assembler_type( msh, degree_infos, bnd );
     }
 
     InitInfo
@@ -141,10 +119,9 @@ class ExplicitIteration : public GenericIteration< MeshType > {
 
                     const auto hT = diameter( msh, cl );
 
-                    // matrice de mass + stab
-                    // maybe compute an other stabilization without hF^-1 weight
+                    // matrice de mass + stab (scaling hT^-1 in stab)
                     lhs = ( rho * hT * hT ) *
-                          _stab( msh, cl, rp, degree_infos, data.m_stab_precomputed );
+                          make_vector_dg_stabilization( msh, cl, degree_infos, false );
 
                     lhs.topLeftCorner( num_cell_dofs, num_cell_dofs ) +=
                         this->m_dyna.mass_matrix( msh, cl, degree_infos );
@@ -164,7 +141,7 @@ class ExplicitIteration : public GenericIteration< MeshType > {
                     msh, cl, degree_infos, lhs, rhs, true );
                 const auto &lc = std::get< 0 >( scnp );
 
-                this->m_assembler.assemble( msh, cl, _bnd_acce, lc.first, lc.second );
+                this->m_assembler.assemble( msh, cl, bnd, lc.first, lc.second );
             }
             tc.toc();
             ii.m_time_dyna += tc.elapsed();
@@ -206,7 +183,7 @@ class ExplicitIteration : public GenericIteration< MeshType > {
             switch ( rp.getUnsteadyScheme() ) {
             case DynamicType::LEAP_FROG: {
                 hvT_pred = vite_prev[c_id] + dts2 * acce_prev[c_id];
-                apply_dirichlet( msh, cl, cell_infos, _bnd_acce, hvT_pred );
+                apply_dirichlet( msh, cl, cell_infos, bnd, hvT_pred );
                 huT = depl_prev[c_id] + dt * hvT_pred;
                 apply_dirichlet( msh, cl, cell_infos, bnd, huT );
             } break;
@@ -333,7 +310,7 @@ class ExplicitIteration : public GenericIteration< MeshType > {
             ai.m_time_statcond += tc.elapsed();
 
             tc.tic();
-            this->m_assembler.assemble_rhs( msh, cl, _bnd_acce, lc.first, lc.second );
+            this->m_assembler.assemble_rhs( msh, cl, bnd, lc.first, lc.second );
             tc.toc();
             ai.m_time_assembler += tc.elapsed();
         }
@@ -390,8 +367,7 @@ class ExplicitIteration : public GenericIteration< MeshType > {
         tc.tic();
 
         // Get acceleration
-        const auto [aFh, idx] =
-            this->m_assembler.expand_solution( msh, _bnd_acce, this->m_system_displ );
+        const auto [aFh, idx] = this->m_assembler.expand_solution( msh, bnd, this->m_system_displ );
 
         const scalar_type dt = this->m_time_step.increment_time();
         const scalar_type dts2 = 0.5 * dt;
@@ -453,6 +429,18 @@ class ExplicitIteration : public GenericIteration< MeshType > {
 
         tc.toc();
         return tc.elapsed();
+    }
+
+    bool
+    convergence( const param_type &rp,
+                 const size_t iter,
+                 const MultiTimeField< scalar_type > &fields ) {
+
+        if ( iter <= 0 ) {
+            return false;
+        }
+
+        return true;
     }
 };
 } // namespace mechanics

@@ -292,7 +292,7 @@ class dynamic_computation {
                 break;
             }
             default: {
-                std::runtime_error( "Scheme not implemented for prediction" );
+                throw std::runtime_error( "Scheme not implemented for prediction" );
                 break;
             }
             }
@@ -389,7 +389,7 @@ class dynamic_computation {
                 break;
             }
             default: {
-                std::runtime_error( "Scheme not implemented for post-processing" );
+                throw std::runtime_error( "Scheme not implemented for post-processing" );
                 break;
             }
             }
@@ -452,7 +452,7 @@ class dynamic_computation {
                 break;
             }
             default: {
-                std::runtime_error( "Scheme not implemented for inertial forces" );
+                throw std::runtime_error( "Scheme not implemented for inertial forces" );
                 break;
             }
             }

@@ -139,10 +139,10 @@ error_type run_linear_elasticity_solver( const Mesh< T, 2, Storage > &msh,
     nl.initial_field(
         disk::mechanics::FieldName::DEPL,
         [displacement]( const disk::point< T, 2 > &p ) { return displacement( p, 0.0 ); } );
-    nl.initial_field( disk::mechanics::FieldName::VITE_CELLS,
+    nl.initial_field( disk::mechanics::FieldName::VITE,
                       [velocity]( const disk::point< T, 2 > &p ) { return velocity( p, 0.0 ); } );
     nl.initial_field(
-        disk::mechanics::FieldName::ACCE_CELLS,
+        disk::mechanics::FieldName::ACCE,
         [acceleration]( const disk::point< T, 2 > &p ) { return acceleration( p, 0.0 ); } );
 
     nl.addPointPlot( { 0.5, 0.5 }, "pointA.csv" );

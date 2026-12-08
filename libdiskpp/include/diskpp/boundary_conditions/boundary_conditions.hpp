@@ -299,6 +299,11 @@ class BoundaryConditions {
 
         const auto list_faces = search_faces(b_id);
 
+        if ( list_faces.empty() ) {
+            throw std::runtime_error( "List of faces is empty for ContactBC for b_id=" +
+                                      std::to_string( b_id ) );
+        }
+
         for (size_t face_id : list_faces)
         {
             m_faces_is_contact.at(face_id) = std::make_tuple(true, btype, b_id, bcf_id);
@@ -332,6 +337,11 @@ class BoundaryConditions {
 
         const auto list_faces = search_faces( b_id );
 
+        if ( list_faces.empty() ) {
+            throw std::runtime_error( "List of faces is empty for RobinBC for b_id=" +
+                                      std::to_string( b_id ) );
+        }
+
         for ( const size_t face_id : list_faces ) {
             m_faces_is_robin.at( face_id ) = std::make_tuple( true, btype, b_id, bcf_id );
 
@@ -347,6 +357,11 @@ class BoundaryConditions {
 
         const auto list_faces = search_faces( b_id );
 
+        if ( list_faces.empty() ) {
+            throw std::runtime_error( "List of faces is empty for DirichletBC for b_id=" +
+                                      std::to_string( b_id ) );
+        }
+
         for ( const size_t face_id : list_faces ) {
             m_faces_is_dirichlet.at( face_id ) = std::make_tuple( true, btype, b_id, bcf_id );
 
@@ -361,6 +376,11 @@ class BoundaryConditions {
         m_neumann_func.emplace_back( _conv_fct( std::forward< Function >( bcf ) ) );
 
         const auto list_faces = search_faces( b_id );
+
+        if ( list_faces.empty() ) {
+            throw std::runtime_error( "List of faces is empty for NeumannBC for b_id=" +
+                                      std::to_string( b_id ) );
+        }
 
         for ( const size_t face_id : list_faces ) {
             m_faces_is_neumann.at( face_id ) = std::make_tuple( true, btype, b_id, bcf_id );
