@@ -54,8 +54,7 @@ if (MUMPS_FOUND)
 endif()
 
 ######################################################################
-## fhhos4: algebraic multigrid for the condensed HHO systems (same Eigen
-## as DiSk++). Pass -Dfhhos4_DIR=<fhhos4 build directory>.
+## fhhos4 solver
 find_package(fhhos4 CONFIG)
 if (fhhos4_FOUND)
     message(STATUS "Found fhhos4: ${fhhos4_DIR}")

@@ -192,9 +192,7 @@ public:
         }
     }
 
-    /* Assembles the element matrix and right-hand side before static
-     * condensation, by blocks (the cell unknowns first in lhs and rhs):
-     * into ATT, ATF, AFF, RHS_T and RHS_F */
+    /* Assembles ATT, ATF, AFF, RHS_T and RHS_F */
     void
     assemble_uncondensed(const Mesh& msh, const typename Mesh::cell_type& cl,
                          const Matrix<scalar_type, Dynamic, Dynamic>& lhs,

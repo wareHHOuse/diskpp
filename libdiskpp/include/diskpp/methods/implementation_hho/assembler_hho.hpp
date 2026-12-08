@@ -1279,11 +1279,7 @@ class assembler_mechanics
     sparse_type LHS;
     vector_type RHS;
 
-    // System before static condensation, by blocks (T: cells, F: faces in
-    // system, numbered as in LHS), assembled by assemble_uncondensed() (e.g.
-    // for fhhos4, which condenses it itself): the matrices ATT, ATF, AFF and
-    // the right-hand sides RHS_T, RHS_F (the Dirichlet values moved to them,
-    // the Neumann ones added by finalize())
+    // Uncondensed system
     Eigen::SparseMatrix<scalar_type, Eigen::RowMajor> ATT, ATF, AFF;
     vector_type                                       RHS_T, RHS_F;
 
@@ -1572,10 +1568,6 @@ class assembler_mechanics
 #endif
     }
 
-    // Assembles the element matrix lhs and right-hand side rhs before static
-    // condensation (the cell unknowns first), by blocks: into ATT, ATF, AFF,
-    // RHS_T and RHS_F. Dirichlet conditions on whole faces only (DIRICHLET,
-    // CLAMPED): their values are moved to the right-hand sides
     void
     assemble_uncondensed(const mesh_type& msh, const cell_type& cl, const bnd_type& bnd, const matrix_type& lhs, const vector_type& rhs, int di = 0)
     {
