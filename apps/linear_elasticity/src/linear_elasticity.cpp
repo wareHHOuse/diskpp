@@ -46,6 +46,7 @@ struct run_params
     size_t degree;
     int    l;
     bool   verbose;
+    bool   use_fhhos4; // -s fhhos4, or -s lu
 };
 
 template<template<typename, size_t, typename> class Mesh, typename T, typename Storage>
@@ -95,6 +96,7 @@ run_linear_elasticity_solver(const Mesh<T, 2, Storage>& msh,
 
     linear_elasticity_solver<mesh_type> le(msh, bnd, material_data, rp.degree, rp.l);
     le.verbose(rp.verbose);
+    le.use_fhhos4(rp.use_fhhos4);
 
     le.changeElasticityParameters(material_data);
 
@@ -173,6 +175,7 @@ run_linear_elasticity_solver(const Mesh<T, 3, Storage>& msh, run_params& rp, Ela
 
     linear_elasticity_solver<mesh_type> le(msh, bnd, material_data, rp.degree, rp.l);
     le.verbose(rp.verbose);
+    le.use_fhhos4(rp.use_fhhos4);
 
     le.changeElasticityParameters(material_data);
 
@@ -219,6 +222,7 @@ main(int argc, char** argv)
     rp.degree  = 1;
     rp.l       = 0;
     rp.verbose = true;
+    rp.use_fhhos4 = false;
 
     // Elasticity Parameters
     ElasticityParameters material_data;
@@ -228,7 +232,7 @@ main(int argc, char** argv)
 
     int ch;
 
-    while ((ch = getopt(argc, argv, "k:l:v:")) != -1)
+    while ((ch = getopt(argc, argv, "k:l:v:s:")) != -1)
     {
         switch (ch)
         {
@@ -252,6 +256,15 @@ main(int argc, char** argv)
                 break;
 
             case 'v': rp.verbose = true; break;
+
+            case 's':
+                if (std::string(optarg) != "lu" and std::string(optarg) != "fhhos4")
+                {
+                    std::cout << "-s: lu or fhhos4" << std::endl;
+                    exit(1);
+                }
+                rp.use_fhhos4 = std::string(optarg) == "fhhos4";
+                break;
 
             case '?':
             default: std::cout << "wrong arguments" << std::endl; exit(1);

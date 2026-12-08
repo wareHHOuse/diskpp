@@ -17,6 +17,9 @@
 #include "sol/sol.hpp"
 
 #define NODE_NAME_SIM           "sim"
+#define SIM_FIELD_SOLVER        "solver"
+#define SIM_SOLVER_LU           "lu"
+#define SIM_SOLVER_FHHOS4       "fhhos4"
 
 
 #define NODE_NAME_SILO          "silo"
@@ -61,6 +64,7 @@ int lua_get_hho_order(sol::state&);
 hho_variant lua_get_hho_variant(sol::state&);
 bool lua_use_stabfree_hho(sol::state&);
 bool lua_use_diffusion_tensor_in_stab(sol::state&);
+linear_solver lua_get_linear_solver(sol::state&);
 std::string lua_mesh_filename(sol::state&);
 int lua_call_user_code(sol::state&);
 
