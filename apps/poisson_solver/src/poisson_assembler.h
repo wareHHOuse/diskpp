@@ -16,12 +16,17 @@ class hho_assembler
     disk::hho_degree_info               hdi;
 
     std::vector<Triplet<scalar_type>>   triplets;
+    std::vector<Triplet<scalar_type>>   triplets_TT, triplets_TF, triplets_FF;
     std::vector<bool>                   is_dirichlet;
 
     std::vector<size_t>                 compress_table;
     std::vector<size_t>                 expand_table;
 
     const size_t INVALID_OFFSET = (size_t) ~0;
+
+    size_t cell_basis_size(void) const {
+        return disk::scalar_basis_size(hdi.cell_degree(), Mesh::dimension);
+    }
 
     size_t face_basis_size(void) const {
         return disk::scalar_basis_size(hdi.face_degree(), Mesh::dimension-1);
@@ -81,6 +86,10 @@ public:
     SparseMatrix<scalar_type>           LHS;
     Matrix<scalar_type, Dynamic, 1>     RHS;
 
+    /* Blocks of the system before static condensation */
+    SparseMatrix<scalar_type, RowMajor> ATT, ATF, AFF;
+    Matrix<scalar_type, Dynamic, 1>     RHS_T, RHS_F, dirichlet_values;
+
     size_t                              syssz;
     size_t                              sysfcs;
 
@@ -97,6 +106,9 @@ public:
     void clear()
     {
         triplets.clear();
+        triplets_TT.clear();
+        triplets_TF.clear();
+        triplets_FF.clear();
         is_dirichlet.clear();
         compress_table.clear();
         expand_table.clear();
@@ -131,6 +143,14 @@ public:
 
         LHS = SparseMatrix<scalar_type>(syssz, syssz);
         RHS = Matrix<scalar_type, Dynamic, 1>::Zero(syssz);
+
+        auto cellsz = cell_basis_size()*msh.cells_size();
+        ATT = SparseMatrix<scalar_type, RowMajor>(cellsz, cellsz);
+        ATF = SparseMatrix<scalar_type, RowMajor>(cellsz, syssz);
+        AFF = SparseMatrix<scalar_type, RowMajor>(syssz, syssz);
+        RHS_T = Matrix<scalar_type, Dynamic, 1>::Zero(cellsz);
+        RHS_F = Matrix<scalar_type, Dynamic, 1>::Zero(syssz);
+        dirichlet_values = Matrix<scalar_type, Dynamic, 1>::Zero(fbs*msh.faces_size());
 
         std::cout << "Assembler initialized: " << sysfcs << " faces in system, ";
         std::cout << syssz << " DoFs" << std::endl;
@@ -172,10 +192,71 @@ public:
         }
     }
 
+    /* Assembles the element matrix and right-hand side before static
+     * condensation, by blocks (the cell unknowns first in lhs and rhs):
+     * into ATT, ATF, AFF, RHS_T and RHS_F */
+    void
+    assemble_uncondensed(const Mesh& msh, const typename Mesh::cell_type& cl,
+                         const Matrix<scalar_type, Dynamic, Dynamic>& lhs,
+                         const Matrix<scalar_type, Dynamic, 1>& rhs,
+                         const Matrix<scalar_type, Dynamic, 1>& dirichlet_data)
+    {
+        auto cbs = cell_basis_size();
+        auto fbs = face_basis_size();
+
+        auto cofs = offset(msh, cl)*cbs;
+        for (size_t i = 0; i < cbs; i++)
+            for (size_t j = 0; j < cbs; j++)
+                triplets_TT.push_back( Triplet<scalar_type>(cofs+i, cofs+j, lhs(i, j)) );
+
+        RHS_T.segment(cofs, cbs) = rhs.head(cbs);
+        auto fcs = faces(msh, cl);
+        for (size_t fj = 0; fj < fcs.size(); fj++)
+        {
+            auto lofsj = cbs+fj*fbs;
+            if ( not is_in_system(msh, fcs[fj]) )
+            {
+                /* Dirichlet values: moved to the right-hand sides */
+                auto dj = dirichlet_data.segment(fj*fbs, fbs);
+                dirichlet_values.segment(offset(msh, fcs[fj])*fbs, fbs) = dj;
+                RHS_T.segment(cofs, cbs) += -lhs.block(0, lofsj, cbs, fbs)*dj;
+                for (size_t fi = 0; fi < fcs.size(); fi++)
+                    if ( is_in_system(msh, fcs[fi]) )
+                        RHS_F.segment(get_system_offset(msh, fcs[fi]), fbs) += -lhs.block(cbs+fi*fbs, lofsj, fbs, fbs)*dj;
+                continue;
+            }
+
+            auto cofsj = get_system_offset(msh, fcs[fj]);
+            for (size_t i = 0; i < cbs; i++)
+                for (size_t j = 0; j < fbs; j++)
+                    triplets_TF.push_back( Triplet<scalar_type>(cofs+i, cofsj+j, lhs(i, lofsj+j)) );
+
+            for (size_t fi = 0; fi < fcs.size(); fi++)
+            {
+                auto lofsi = cbs+fi*fbs;
+                if ( not is_in_system(msh, fcs[fi]) )
+                    continue;
+
+                auto cofsi = get_system_offset(msh, fcs[fi]);
+                for (size_t i = 0; i < fbs; i++)
+                    for (size_t j = 0; j < fbs; j++)
+                        triplets_FF.push_back( Triplet<scalar_type>(cofsi+i, cofsj+j, lhs(lofsi+i, lofsj+j)) );
+            }
+
+            RHS_F.segment(cofsj, fbs) += rhs.segment(lofsj, fbs);
+        }
+    }
+
     void finalize(void)
     {
         LHS.setFromTriplets(triplets.begin(), triplets.end());
         triplets.clear();
+        ATT.setFromTriplets(triplets_TT.begin(), triplets_TT.end());
+        triplets_TT.clear();
+        ATF.setFromTriplets(triplets_TF.begin(), triplets_TF.end());
+        triplets_TF.clear();
+        AFF.setFromTriplets(triplets_FF.begin(), triplets_FF.end());
+        triplets_FF.clear();
         std::cout << "Matrix has " << LHS.nonZeros() << " nonzeros." << std::endl; 
     }
 

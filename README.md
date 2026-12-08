@@ -36,3 +36,5 @@ DiSk++ requires several packages to be installed in order to compile correctly.
 apt-get install -y make cmake build-essential git lua5.4 liblua5.4-dev libmumps-seq-5.3 libmumps-seq-dev gmsh libgmsh-dev libsilo-dev libsiloh5-0 libeigen3-dev
 ```
 
+### Optional: fhhos4
+See [the installation steps](https://github.com/pmatalon/fhhos4/blob/master/library/doc/cpp.md#installation).

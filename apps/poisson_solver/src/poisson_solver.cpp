@@ -15,12 +15,16 @@
 #include <sstream>
 #include <iomanip>
 #include <map>
+#include <algorithm>
 
 #include "diskpp/loaders/loader_fvca6.hpp"
 #include "diskpp/mesh/meshgen.hpp"
 #include "diskpp/loaders/loader.hpp"
 #include "diskpp/methods/hho"
 #include "diskpp/solvers/direct_solvers.hpp"
+#ifdef HAVE_FHHOS4
+#include <fhhos4>
+#endif
 #include "diskpp/output/silo.hpp"
 
 #include "diskpp/methods/implementation_hho/curl.hpp"
@@ -272,8 +276,13 @@ assemble_stabfree(hho_poisson_solver_state<Mesh>& state, const ProblemData& pd)
     {
         auto cbs = disk::scalar_basis_size(hdi.cell_degree(), Mesh::dimension);
         auto [lhs, rhs, dd] = compute_element_contribution(state, cl, pd);
-        auto [lhsC, rhsC] = disk::static_condensation(lhs, rhs, cbs);
-        assm.assemble(msh, cl, lhsC, rhsC, dd);
+        if (state.solver == linear_solver::fhhos4) {
+            /* No static condensation: fhhos4 condenses the system itself */
+            assm.assemble_uncondensed(msh, cl, lhs, rhs, dd);
+        } else {
+            auto [lhsC, rhsC] = disk::static_condensation(lhs, rhs, cbs);
+            assm.assemble(msh, cl, lhsC, rhsC, dd);
+        }
         state.recdegs[cell_i] = hdi.reconstruction_degree();
         cell_i++;
     }
@@ -301,8 +310,13 @@ assemble_standard(hho_poisson_solver_state<Mesh>& state, const ProblemData& pd)
     {
         auto cbs = disk::scalar_basis_size(hdi.cell_degree(), Mesh::dimension);
         auto [lhs, rhs, dd] = compute_element_contribution(state, cl, pd);
-        auto [lhsC, rhsC] = disk::static_condensation(lhs, rhs, cbs);
-        assm.assemble(msh, cl, lhsC, rhsC, dd);
+        if (state.solver == linear_solver::fhhos4) {
+            /* No static condensation: fhhos4 condenses the system itself */
+            assm.assemble_uncondensed(msh, cl, lhs, rhs, dd);
+        } else {
+            auto [lhsC, rhsC] = disk::static_condensation(lhs, rhs, cbs);
+            assm.assemble(msh, cl, lhsC, rhsC, dd);
+        }
     }
     assm.finalize();
 
@@ -367,6 +381,45 @@ solve(hho_poisson_solver_state<Mesh>& state, const ProblemData& pd)
 
     sol = disk::dynamic_vector<scalar_type>::Zero(assm.syssz);
     std::cout << "Running solver..." << std::flush;
+    if (state.solver == linear_solver::fhhos4) {
+#ifdef HAVE_FHHOS4
+        fhhos4::Solver solver;
+        solver.VectorComponents = 1;
+        solver.Dimension        = Mesh::dimension;
+        solver.FaceDegree       = hdi.face_degree();
+        solver.CellDegree       = hdi.cell_degree();
+        solver.Tolerance        = 1e-10;
+        solver.Verbosity        = 1; /* times, iterations */
+        auto cbs = disk::scalar_basis_size(hdi.cell_degree(), Mesh::dimension);
+        auto fbs = disk::scalar_basis_size(hdi.face_degree(), Mesh::dimension-1);
+        /* Pure Neumann problem: no Dirichlet face (all faces are unknowns) and no Robin face.
+         * The matrix is then singular. */
+        bool robin = std::any_of(state.boundary_info.begin(), state.boundary_info.end(),
+            [](const auto& b) { return b.type == boundary_type::robin; });
+        solver.SingularMatrix = assm.syssz == fbs*msh.faces_size() and not robin;
+
+        /* Near null space: the interpolation of 1 */
+        disk::dynamic_vector<scalar_type> cell_one =
+            disk::dynamic_vector<scalar_type>::Zero(cbs*msh.cells_size());
+        disk::dynamic_vector<scalar_type> face_one =
+            disk::dynamic_vector<scalar_type>::Zero(assm.syssz);
+        for (size_t i = 0; i < cbs*msh.cells_size(); i += cbs)
+            cell_one(i) = 1;
+        for (size_t i = 0; i < assm.syssz; i += fbs)
+            face_one(i) = 1;
+
+        state.sol_full = disk::dynamic_vector<scalar_type>::Zero(cbs*msh.cells_size() + fbs*msh.faces_size());
+        std::cout << std::endl;
+        solver.SetupSym(assm.ATT, assm.ATF, assm.AFF, cell_one, face_one);
+        solver.Solve(assm.RHS_T, assm.RHS_F, state.sol_full.head(cbs*msh.cells_size()), sol);
+        state.sol_full.tail(fbs*msh.faces_size()) = assm.get_expanded_solution(msh, sol) + assm.dirichlet_values;
+        std::cout << "done" << std::endl;
+        return;
+#else
+        std::cout << std::endl << "DiSk++ was built without fhhos4 (-Dfhhos4_DIR=...)" << std::endl;
+        exit(1);
+#endif
+    }
     disk::solvers::sparse_lu(assm.LHS, assm.RHS, sol);
     std::cout << "done" << std::endl;
 
@@ -786,6 +839,7 @@ init_solver_state(sol::state& lua, hho_poisson_solver_state<Mesh>& state)
 
     state.use_stabfree = lua_use_stabfree_hho(lua);
     state.use_dt_stab = lua_use_diffusion_tensor_in_stab(lua);
+    state.solver = lua_get_linear_solver(lua);
     state.hdis.resize(state.msh.cells_size());
     return 0;
 }

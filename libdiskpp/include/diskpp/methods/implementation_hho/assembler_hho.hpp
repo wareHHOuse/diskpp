@@ -1273,9 +1273,19 @@ class assembler_mechanics
     std::vector<size_t>       face_compress_map;
     hho_degree_info           m_hdi;
 
+    std::vector<triplet_type> m_triplets_TT, m_triplets_TF, m_triplets_FF;
+
   public:
     sparse_type LHS;
     vector_type RHS;
+
+    // System before static condensation, by blocks (T: cells, F: faces in
+    // system, numbered as in LHS), assembled by assemble_uncondensed() (e.g.
+    // for fhhos4, which condenses it itself): the matrices ATT, ATF, AFF and
+    // the right-hand sides RHS_T, RHS_F (the Dirichlet values moved to them,
+    // the Neumann ones added by finalize())
+    Eigen::SparseMatrix<scalar_type, Eigen::RowMajor> ATT, ATF, AFF;
+    vector_type                                       RHS_T, RHS_F;
 
     assembler_mechanics() {}
 
@@ -1560,6 +1570,76 @@ class assembler_mechanics
             }
         }
 #endif
+    }
+
+    // Assembles the element matrix lhs and right-hand side rhs before static
+    // condensation (the cell unknowns first), by blocks: into ATT, ATF, AFF,
+    // RHS_T and RHS_F. Dirichlet conditions on whole faces only (DIRICHLET,
+    // CLAMPED): their values are moved to the right-hand sides
+    void
+    assemble_uncondensed(const mesh_type& msh, const cell_type& cl, const bnd_type& bnd, const matrix_type& lhs, const vector_type& rhs, int di = 0)
+    {
+        const auto cbs = vector_basis_size(m_hdi.cell_degree(), dimension, dimension);
+        const auto fbs = vector_basis_size(m_hdi.face_degree(), dimension - 1, dimension);
+        if (RHS_T.size() == 0)
+        {
+            const auto cellsz = cbs * msh.cells_size();
+            ATT   = Eigen::SparseMatrix<scalar_type, Eigen::RowMajor>(cellsz, cellsz);
+            ATF   = Eigen::SparseMatrix<scalar_type, Eigen::RowMajor>(cellsz, m_num_unknowns);
+            AFF   = Eigen::SparseMatrix<scalar_type, Eigen::RowMajor>(m_num_unknowns, m_num_unknowns);
+            RHS_T = vector_type::Zero(cellsz);
+            RHS_F = vector_type::Zero(m_num_unknowns);
+        }
+
+        const auto cofs = offset(msh, cl) * cbs;
+        for (size_t i = 0; i < cbs; i++)
+            for (size_t j = 0; j < cbs; j++)
+                m_triplets_TT.push_back(triplet_type(cofs + i, cofs + j, lhs(i, j)));
+        RHS_T.segment(cofs, cbs) += rhs.head(cbs);
+
+        const auto fcs = faces(msh, cl);
+        for (size_t fj = 0; fj < fcs.size(); fj++)
+        {
+            const auto face_id = msh.lookup(fcs[fj]);
+            const auto lofsj   = cbs + fj * fbs;
+            if (bnd.is_dirichlet_face(face_id))
+            {
+                vector_type dj;
+                switch (bnd.dirichlet_boundary_type(face_id))
+                {
+                    case disk::DIRICHLET:
+                        dj = project_function(msh, fcs[fj], m_hdi.face_degree(), bnd.dirichlet_boundary_func(face_id), di);
+                        break;
+                    case disk::CLAMPED: dj = vector_type::Zero(fbs); break;
+                    default:
+                        throw std::invalid_argument("assemble_uncondensed(): Dirichlet conditions on some components only are not supported");
+                }
+                RHS_T.segment(cofs, cbs) -= lhs.block(0, lofsj, cbs, fbs) * dj;
+                for (size_t fi = 0; fi < fcs.size(); fi++)
+                {
+                    const auto face_i = msh.lookup(fcs[fi]);
+                    if (!bnd.is_dirichlet_face(face_i))
+                        RHS_F.segment(face_compress_map.at(face_i), fbs) -= lhs.block(cbs + fi * fbs, lofsj, fbs, fbs) * dj;
+                }
+                continue;
+            }
+
+            const auto cofsj = face_compress_map.at(face_id);
+            for (size_t i = 0; i < cbs; i++)
+                for (size_t j = 0; j < fbs; j++)
+                    m_triplets_TF.push_back(triplet_type(cofs + i, cofsj + j, lhs(i, lofsj + j)));
+            for (size_t fi = 0; fi < fcs.size(); fi++)
+            {
+                const auto face_i = msh.lookup(fcs[fi]);
+                if (bnd.is_dirichlet_face(face_i))
+                    continue;
+                const auto cofsi = face_compress_map.at(face_i);
+                for (size_t i = 0; i < fbs; i++)
+                    for (size_t j = 0; j < fbs; j++)
+                        m_triplets_FF.push_back(triplet_type(cofsi + i, cofsj + j, lhs(cbs + fi * fbs + i, lofsj + j)));
+            }
+            RHS_F.segment(cofsj, fbs) += rhs.segment(lofsj, fbs);
+        }
     }
 
     vector_type
@@ -2351,6 +2431,17 @@ class assembler_mechanics
     {
         LHS.setFromTriplets(m_triplets.begin(), m_triplets.end());
         m_triplets.clear();
+        if (RHS_T.size() > 0)
+        {
+            ATT.setFromTriplets(m_triplets_TT.begin(), m_triplets_TT.end());
+            m_triplets_TT.clear();
+            ATF.setFromTriplets(m_triplets_TF.begin(), m_triplets_TF.end());
+            m_triplets_TF.clear();
+            AFF.setFromTriplets(m_triplets_FF.begin(), m_triplets_FF.end());
+            m_triplets_FF.clear();
+            // RHS: only the Neumann values (impose_neumann_boundary_conditions()), assemble() not called
+            RHS_F += RHS;
+        }
     }
 };
 

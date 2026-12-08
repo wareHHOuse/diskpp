@@ -33,6 +33,12 @@ enum class hho_variant {
     mixed_order_high,
 };
 
+/* Linear solver: lu (of the condensed system) or fhhos4 (condenses itself) */
+enum class linear_solver {
+    lu,
+    fhhos4,
+};
+
 /* Boundary condition type */
 enum class boundary_type {
     not_a_boundary,
@@ -91,6 +97,7 @@ struct hho_poisson_solver_state
     hho_variant                 variant;
     bool                        use_stabfree;
     bool                        use_dt_stab;
+    linear_solver               solver;
 
     std::vector<double>         recdegs;
 

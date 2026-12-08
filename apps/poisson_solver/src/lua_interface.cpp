@@ -137,6 +137,23 @@ lua_use_diffusion_tensor_in_stab(sol::state& lua)
     return false;
 }
 
+linear_solver
+lua_get_linear_solver(sol::state& lua)
+{
+    enum linear_solver ret = linear_solver::lu;
+    sol::optional<std::string> solver_opt = lua[NODE_NAME_SIM][SIM_FIELD_SOLVER];
+    if (solver_opt) {
+        std::string sn = solver_opt.value();
+        if (sn == SIM_SOLVER_LU) ret = linear_solver::lu;
+        else if (sn == SIM_SOLVER_FHHOS4) ret = linear_solver::fhhos4;
+        else {
+            std::cout << "Invalid value '" << sn << "' for " << NODE_NAME_SIM;
+            std::cout << "." << SIM_FIELD_SOLVER << std::endl;
+        }
+    }
+    return ret;
+}
+
 std::string
 lua_mesh_filename(sol::state& lua)
 {
