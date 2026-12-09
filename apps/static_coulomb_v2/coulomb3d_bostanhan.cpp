@@ -45,6 +45,12 @@ struct Araya25 : Experiment<mesh_type>
 
     std::string name() const override { return "araya25"; }
 
+    std::string mesh_source() const override
+    {
+        return "built-in simple_mesher (tetrahedra), unit cube refined "
+             + std::to_string(prm.mesh_level) + " times, scaled to (0,8)x(0,4)x(0,4)";
+    }
+
     void build_mesh() override
     {
         auto mesher = disk::make_simple_mesher(msh);
