@@ -32,6 +32,13 @@ struct Sinum62 : Experiment<mesh_type>
 
     std::string name() const override { return "sinum62"; }
 
+    std::string mesh_source() const override
+    {
+        return prm.mesh_path.empty()
+             ? "built-in fvca5_hex_mesher, level " + std::to_string(prm.mesh_level)
+             : prm.mesh_path;
+    }
+
     void build_mesh() override
     {
         if (!prm.mesh_path.empty())
@@ -98,7 +105,10 @@ struct Sinum62 : Experiment<mesh_type>
         const double gn0 = prm.gn0(), gt0 = prm.gt0(), th = prm.theta;
         const double gs0 = prm.gs0();   // weak-symmetry edge penalty
         ct.add_contact (*bnd_C, gn0, gt0, th);                 // unilateral
-        ct.add_coulomb (*bnd_C, gn0, gt0, th, prm.friction);   // friction = F -> Picard
+        if (prm.tresca)
+            ct.add_tresca(*bnd_C, gt0, th, prm.friction);        // friction = s, no Picard
+        else
+            ct.add_coulomb(*bnd_C, gn0, gt0, th, prm.friction);  // friction = F -> Picard
         ct.add_symmetry(*bnd_S, gs0, th);                     // this benchmark only
     }
 };

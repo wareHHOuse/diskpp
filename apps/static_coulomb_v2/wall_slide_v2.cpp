@@ -36,6 +36,13 @@ struct WallSlide : Experiment<mesh_type>
 
     std::string name() const override { return "wall_slide"; }
 
+    std::string mesh_source() const override
+    {
+        return prm.mesh_path.empty()
+             ? "built-in fvca5_hex_mesher, level " + std::to_string(prm.mesh_level)
+             : prm.mesh_path;
+    }
+
     void build_mesh() override
     {
         if (!prm.mesh_path.empty())

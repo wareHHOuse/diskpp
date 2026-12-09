@@ -26,6 +26,8 @@
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
+#include <cmath>
+#include <limits>
 
 #include "diskpp/methods/hho"
 
@@ -53,10 +55,38 @@ public:
         T P_n;           // augmented normal traction  sigma_n - gamma_n u_n
         T P_t_norm;      // ||sigma_t - gamma_t u_t||
         T u_n;           // normal displacement
-        T u_t0;          // first tangential component (signed; the 2D scalar)
+        T u_t_s;         // 2D: u.t with t = (-n_y, n_x); 3D: ||u_t||
         T u_t_norm;      // ||u_t||  (what to look at in 3D)
+        T sigma_t_s;     // 2D: sigma_t.t; 3D: ||sigma_t||
         T bx, by, bz;    // face barycentre (bz = 0 in 2D)
     };
+
+    /* Friction-law quantities derived from one FaceQ; shared by the CSV and
+     * the contact VTU so the two cannot disagree.                         */
+    struct FaceLaw
+    {
+        T neg_tau_n;     // -[tau_n]_-  >= 0
+        T s;             // friction bound
+        T ratio;         // |[tau_t]_s| / s, NaN where s = 0
+        int status;      // 0 separation, 1 slip, 2 stick
+    };
+
+    static FaceLaw face_law(const FaceQ& f, T coeff, bool coulomb)
+    {
+        FaceLaw l;
+        l.neg_tau_n = std::max(-f.P_n, T(0));
+        l.s = coulomb ? coeff * l.neg_tau_n : coeff;
+        l.ratio = (l.s > T(0)) ? std::min(f.P_t_norm, l.s) / l.s
+                               : std::numeric_limits<T>::quiet_NaN();
+        if (coulomb && l.neg_tau_n == T(0)) l.status = 0;
+        else l.status = (l.s > T(0) && l.ratio < T(1) - T(1e-8)) ? 2 : 1;
+        return l;
+    }
+
+    static const char* status_name(int s)
+    {
+        return s == 0 ? "separation" : (s == 1 ? "slip" : "stick");
+    }
 
 private:
     const NewtonSolver<Mesh>&     solver;
@@ -143,11 +173,17 @@ public:
                     const T    u_n    = u_face.dot(n);
                     tensor_vec u_t    = u_face - u_n * n;
 
-                    T bz = T(0);
+                    T bz = T(0), u_t_s = u_t.norm(), sigma_t_s = sigma_t.norm();
                     if constexpr (Mesh::dimension == 3) bz = barycentre.z();
+                    else
+                    {
+                        tensor_vec t; t(0) = -n(1); t(1) = n(0);
+                        u_t_s     = u_t.dot(t);
+                        sigma_t_s = sigma_t.dot(t);
+                    }
                     out.push_back({fc, sigma_n, sigma_t.norm(),
                                    P_n, P_t.norm(),
-                                   u_n, u_t(0), u_t.norm(),
+                                   u_n, u_t_s, u_t.norm(), sigma_t_s,
                                    barycentre.x(), barycentre.y(), bz});
                 }
                 face_offset += face_dofs;
@@ -165,8 +201,10 @@ public:
     }
 
     // ---- CSV: all barycentre quantities, one row per contact face -------
-    // friction < 0  -> Tresca (coeff is the constant threshold s)
-    // friction >= 0 -> Coulomb (coeff is F, per-face s = -F [P_n]_-)
+    // coulomb = false -> Tresca (coeff is the constant threshold s)
+    // coulomb = true  -> Coulomb (coeff is F, per-face s = F |[tau_n]_-|)
+    // tau = sigma - gamma u with the solve's trace (face or cell variant).
+    // u_t, sigma_t: signed along t = (-n_y, n_x) in 2D, norms in 3D.
     void write_csv(const std::string& path, const hho_state<T>& st,
                    T coeff, bool coulomb) const
     {
@@ -179,37 +217,24 @@ public:
             return a.bz < b.bz;
         });
 
+        constexpr bool is3d = (Mesh::dimension == 3);
+
         std::ofstream ofs(path);
         ofs << std::scientific << std::setprecision(10);
-        ofs << "bx,by,bz,sigma_n,sigma_t_norm,P_n,P_t_norm,"
-               "u_n,u_t0,u_t_norm,s,slip_ratio,zone\n";
+        ofs << (is3d ? "x,y,z," : "x,y,")
+            << "u_n,u_t,u_t_norm,sigma_n,sigma_t,tau_n,neg_tau_n,"
+               "tau_t_norm,s,ratio,status\n";
 
         for (const auto& f : q)
         {
-            // per-face friction bound and zone classification
-            T s, slip_ratio; int zone;
-            if (coulomb)
-            {
-                const T Pn_neg = std::min(f.P_n, T(0));
-                s = -coeff * Pn_neg;
-                if (f.P_n > T(0))          { zone = 0; slip_ratio = T(0); }   // separation
-                else {
-                    slip_ratio = (s > T(1e-30)) ? f.P_t_norm / s : T(0);
-                    zone = (slip_ratio > T(1)) ? 1 : 2;                        // slip : stick
-                }
-            }
-            else   // Tresca: constant threshold, symmetry_condition (no separation)
-            {
-                s = coeff;
-                slip_ratio = (s > T(1e-30)) ? f.P_t_norm / s : T(0);
-                zone = (slip_ratio >= T(1)) ? 1 : 2;
-            }
+            const auto l = face_law(f, coeff, coulomb);
 
-            ofs << f.bx << ',' << f.by << ',' << f.bz << ','
-                << f.sigma_n << ',' << f.sigma_t_norm << ','
-                << f.P_n << ',' << f.P_t_norm << ','
-                << f.u_n << ',' << f.u_t0 << ',' << f.u_t_norm << ','
-                << s << ',' << slip_ratio << ',' << zone << '\n';
+            ofs << f.bx << ',' << f.by << ',';
+            if (is3d) ofs << f.bz << ',';
+            ofs << f.u_n << ',' << f.u_t_s << ',' << f.u_t_norm << ','
+                << f.sigma_n << ',' << f.sigma_t_s << ','
+                << f.P_n << ',' << l.neg_tau_n << ',' << f.P_t_norm << ','
+                << l.s << ',' << l.ratio << ',' << status_name(l.status) << '\n';
         }
         std::cout << "  wrote " << path << " (" << q.size()
                   << " contact faces)\n";
@@ -235,7 +260,7 @@ public:
             augmented_ratio[i]         = q[i].P_t_norm / s;
             normal_stress[i]           = q[i].sigma_n;
             normal_displacement[i]     = q[i].u_n;
-            tangential_displacement[i] = q[i].u_t0;
+            tangential_displacement[i] = q[i].u_t_s;
         }
 
         disk::write_contact_vtu(base + "_contact.vtu", op.msh, faces,
@@ -247,7 +272,9 @@ public:
              {"tangential_displacement", tangential_displacement}});
     }
 
-    // ---- Coulomb: per-face threshold s(u) = -F [P_n]_-  + zoning --------
+    // ---- Coulomb: per-face threshold s = F |[tau_n]_-|  + zoning --------
+    // Same quantities as the CSV; ratio is written as -1 where s = 0
+    // because the VTK ASCII reader does not accept nan.
     void write_coulomb(const std::string& base, const hho_state<T>& st,
                        T F) const
     {
@@ -255,53 +282,42 @@ public:
         const size_t n = q.size();
 
         std::vector<typename Mesh::face_type> faces(n);
-        std::vector<double> zone(n),               // 0 separation, 1 slip, 2 stick
-                            friction_bound(n),     // s = -F [P_n]_-
-                            slip_ratio(n),         // ||P_t|| / s
-                            normal_stress(n),
-                            contact_pressure(n),   // [P_n]_-
-                            friction_traction(n),  // ||[P_t]_s||
-                            normal_displacement(n),
-                            tangential_displacement(n);
+        std::vector<double> status(n),             // 0 separation, 1 slip, 2 stick
+                            u_n(n), u_t(n), u_t_norm(n),
+                            sigma_n(n), sigma_t(n),
+                            tau_n(n), neg_tau_n(n), tau_t_norm(n),
+                            s(n), ratio(n);
 
         for (size_t i = 0; i < n; i++)
         {
-            const T P_n_neg   = std::min(q[i].P_n, T(0));
-            const T s_coulomb = -F * P_n_neg;
+            const auto l = face_law(q[i], F, /* coulomb = */ true);
 
-            T face_zone, face_ratio;
-            if (q[i].P_n > T(0))                       // no contact
-            {
-                face_zone  = 0.0;
-                face_ratio = 0.0;
-            }
-            else
-            {
-                face_ratio = (s_coulomb > T(1e-30))
-                             ? q[i].P_t_norm / s_coulomb : 0.0;
-                face_zone  = (face_ratio > 1.0) ? 1.0 : 2.0;
-            }
-
-            faces[i]                   = q[i].fc;
-            zone[i]                    = face_zone;
-            friction_bound[i]          = s_coulomb;
-            slip_ratio[i]              = face_ratio;
-            normal_stress[i]           = q[i].sigma_n;
-            contact_pressure[i]        = P_n_neg;
-            friction_traction[i]       = std::min(q[i].P_t_norm, s_coulomb);
-            normal_displacement[i]     = q[i].u_n;
-            tangential_displacement[i] = q[i].u_t0;
+            faces[i]      = q[i].fc;
+            status[i]     = l.status;
+            u_n[i]        = q[i].u_n;
+            u_t[i]        = q[i].u_t_s;
+            u_t_norm[i]   = q[i].u_t_norm;
+            sigma_n[i]    = q[i].sigma_n;
+            sigma_t[i]    = q[i].sigma_t_s;
+            tau_n[i]      = q[i].P_n;
+            neg_tau_n[i]  = l.neg_tau_n;
+            tau_t_norm[i] = q[i].P_t_norm;
+            s[i]          = l.s;
+            ratio[i]      = std::isnan(l.ratio) ? -1.0 : l.ratio;
         }
 
         disk::write_contact_vtu(base + "_contact.vtu", op.msh, faces,
-            {{"zone",                    zone},
-             {"friction_bound",          friction_bound},
-             {"slip_ratio",              slip_ratio},
-             {"normal_stress",           normal_stress},
-             {"contact_pressure",        contact_pressure},
-             {"friction_traction",       friction_traction},
-             {"normal_displacement",     normal_displacement},
-             {"tangential_displacement", tangential_displacement}});
+            {{"status",     status},
+             {"u_n",        u_n},
+             {"u_t",        u_t},
+             {"u_t_norm",   u_t_norm},
+             {"sigma_n",    sigma_n},
+             {"sigma_t",    sigma_t},
+             {"tau_n",      tau_n},
+             {"neg_tau_n",  neg_tau_n},
+             {"tau_t_norm", tau_t_norm},
+             {"s",          s},
+             {"ratio",      ratio}});
     }
 };
 

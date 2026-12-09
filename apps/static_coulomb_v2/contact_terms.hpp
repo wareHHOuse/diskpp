@@ -164,7 +164,7 @@ make_vector_hho_nitsche(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -238,7 +238,7 @@ make_vector_hho_contact_rhs(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -325,7 +325,7 @@ make_vector_hho_tresca_rhs(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -415,7 +415,7 @@ make_vector_hho_contact_jacobian(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -502,7 +502,7 @@ make_vector_hho_tresca_jacobian(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -614,7 +614,7 @@ make_vector_hho_coulomb_rhs(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -718,7 +718,7 @@ make_vector_hho_coulomb_jacobian(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto fcs        = faces(msh, cl);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
@@ -832,7 +832,7 @@ make_vector_hho_symmetry_nitsche(const Mesh&                     msh,
 
     const auto cell_infos = degree_infos.cellDegreeInfo(msh, cl);
     const auto grad_deg   = cell_infos.grad_degree();
-    const auto quad_deg   = 2 * cell_infos.reconstruction_degree();
+    const auto quad_deg   = 2 * std::max(cell_infos.reconstruction_degree(), cell_infos.grad_degree());
     const auto cbs        = vector_basis_size(cell_infos.cell_degree(), N, N);
     const auto num_total_dofs = cbs + vector_faces_dofs(msh, cl, degree_infos);
 

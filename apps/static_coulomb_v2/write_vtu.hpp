@@ -302,4 +302,19 @@ write_contact_vtu(const std::string& path,
     std::cout << "  wrote " << path << " (" << n_cell << " boundary faces)\n";
 }
 
+/* PVD collection listing several VTU files as parts of one dataset; the
+ * file names are written relative to the .pvd location.                  */
+inline void
+write_pvd(const std::string& path, const std::vector<std::string>& vtu_names)
+{
+    std::ofstream ofs(path);
+    ofs << "<?xml version=\"1.0\"?>\n"
+        << "<VTKFile type=\"Collection\" version=\"0.1\">\n<Collection>\n";
+    for (size_t i = 0; i < vtu_names.size(); i++)
+        ofs << "  <DataSet timestep=\"0\" part=\"" << i
+            << "\" file=\"" << vtu_names[i] << "\"/>\n";
+    ofs << "</Collection>\n</VTKFile>\n";
+    std::cout << "  wrote " << path << "\n";
+}
+
 } // namespace disk
