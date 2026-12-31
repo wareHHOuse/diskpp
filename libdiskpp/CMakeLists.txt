@@ -54,6 +54,15 @@ if (MUMPS_FOUND)
 endif()
 
 ######################################################################
+## fhhos4 solver
+find_package(fhhos4 CONFIG)
+if (fhhos4_FOUND)
+    message(STATUS "Found fhhos4: ${fhhos4_DIR}")
+    target_link_libraries(diskpp INTERFACE fhhos4::fhhos4)
+    target_compile_definitions(diskpp INTERFACE HAVE_FHHOS4)
+endif()
+
+######################################################################
 ## Package: Intel MKL support
 set(MKL_INTERFACE_FULL intel_lp64)
 find_package(MKL CONFIG)

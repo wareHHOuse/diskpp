@@ -31,6 +31,9 @@
 
 #include "diskpp/methods/hho"
 #include "diskpp/solvers/direct_solvers.hpp"
+#ifdef HAVE_FHHOS4
+#include <fhhos4>
+#endif
 
 #include "diskpp/output/gmshConvertMesh.hpp"
 #include "diskpp/output/gmshDisk.hpp"
@@ -89,11 +92,13 @@ class vector_laplacian_solver
 
    std::vector<vector_dynamic> m_solution_data;
    vector_dynamic              m_system_solution;
+   vector_dynamic              m_cell_solution; // fhhos4 solves the cell unknowns as well
 
    std::vector<vector_dynamic> m_bL;
    std::vector<matrix_dynamic> m_AL;
 
    bool m_verbose;
+   bool m_use_fhhos4 = false;
 
    Parameters m_parameters;
 
@@ -149,6 +154,12 @@ class vector_laplacian_solver
       m_verbose = v;
    }
 
+   void
+   use_fhhos4(bool f)
+   {
+      m_use_fhhos4 = f;
+   }
+
    size_t
    getDofs()
    {
@@ -198,6 +209,13 @@ class vector_laplacian_solver
           auto                 cb       = disk::make_vector_monomial_basis(m_msh, cl, m_hdi.cell_degree());
           const auto           cell_rhs = make_rhs(m_msh, cl, cb, lf, 2);
           const matrix_dynamic loc      = m_parameters.lambda * (gr.second + stab);
+          if (m_use_fhhos4) {
+             // No static condensation: fhhos4 condenses the system itself
+             vector_dynamic rhs = vector_dynamic::Zero(loc.rows());
+             rhs.head(cell_rhs.size()) = cell_rhs;
+             m_assembler.assemble_uncondensed(m_msh, cl, m_bnd, loc, rhs);
+             continue;
+          }
           const auto           scnp     = make_vector_static_condensation_withMatrix(m_msh, cl, m_hdi, loc, cell_rhs);
 
           m_AL.push_back(std::get<1>(scnp));
@@ -236,7 +254,37 @@ class vector_laplacian_solver
       tc.tic();
       m_system_solution = vector_dynamic::Zero(systsz);
 
-      disk::solvers::sparse_lu(m_assembler.LHS, m_assembler.RHS, m_system_solution);
+      if (m_use_fhhos4) {
+#ifdef HAVE_FHHOS4
+         fhhos4::Solver solver;
+         solver.VectorComponents = dimension;
+         solver.Dimension        = dimension;
+         solver.CellDegree       = m_hdi.cell_degree();
+         solver.FaceDegree       = m_hdi.face_degree();
+         solver.Tolerance        = 1e-10;
+         solver.Verbosity        = 1; // times, iterations
+         // Near null space: the interpolation of 1 on each component (one column each)
+         const size_t cbs = disk::vector_basis_size(m_hdi.cell_degree(), dimension, dimension);
+         const size_t fbs = disk::vector_basis_size(m_hdi.face_degree(), dimension - 1, dimension);
+         matrix_dynamic near_nullspace_cells = matrix_dynamic::Zero(m_assembler.RHS_T.size(), dimension);
+         matrix_dynamic near_nullspace_faces = matrix_dynamic::Zero(systsz, dimension);
+         for (size_t c = 0; c < dimension; c++) {
+            for (size_t i = c; i < size_t(near_nullspace_cells.rows()); i += cbs)
+               near_nullspace_cells(i, c) = 1;
+            for (size_t i = c; i < systsz; i += fbs)
+               near_nullspace_faces(i, c) = 1;
+         }
+         
+         solver.SetupSym(m_assembler.ATT, m_assembler.ATF, m_assembler.AFF, near_nullspace_cells, near_nullspace_faces);
+         
+         m_cell_solution = vector_dynamic::Zero(m_assembler.RHS_T.size());
+         solver.Solve(m_assembler.RHS_T, m_assembler.RHS_F, m_cell_solution, m_system_solution);
+#else
+         std::cout << "DiSk++ was built without fhhos4 (-Dfhhos4_DIR=...)" << std::endl;
+         exit(1);
+#endif
+      } else
+         disk::solvers::sparse_lu(m_assembler.LHS, m_assembler.RHS, m_system_solution);
 
       tc.toc();
       si.time_solver = tc.elapsed();
@@ -278,8 +326,10 @@ class vector_laplacian_solver
             xFs.segment(face_i * fbs, fbs) = solF.segment(face_id * fbs, fbs);
          }
 
-         const vector_dynamic xT          = m_bL.at(cell_i) - m_AL.at(cell_i) * xFs;
-         x.segment(0, cbs)                = xT;
+         if (m_use_fhhos4)
+            x.segment(0, cbs) = m_cell_solution.segment(cell_i * cbs, cbs);
+         else
+            x.segment(0, cbs) = m_bL.at(cell_i) - m_AL.at(cell_i) * xFs;
          x.segment(cbs, total_dofs - cbs) = xFs;
          m_solution_data.push_back(x);
 
